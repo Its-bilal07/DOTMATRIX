@@ -1,9 +1,10 @@
-import { PRESETS, TONE_PALETTES, BACKGROUND_PRESETS } from './presets.js';
+import { PRESETS, TONE_PALETTES, BACKGROUND_PRESETS, GLYPH_CHARSETS } from './presets.js';
 import { PortraitProcessor } from './imageProcessor.js';
 import { DotMatrixRenderer } from './renderer.js';
 import { exportVideo, exportCapability } from './exporter.js';
 
 const SAMPLE_IMAGE_URL = './assets/sample-eyes.jpg';
+const SAMPLE_VIDEO_URL = './assets/sample-video.mp4';
 
 const $ = (id) => document.getElementById(id);
 
@@ -48,8 +49,15 @@ class StudioApp {
     this.processor = new PortraitProcessor();
     this.renderer = new DotMatrixRenderer(this.canvas);
 
-    this.settings = { ...PRESETS[0].values, loopDuration: 8 };
+    this.settings = {
+      ...PRESETS[0].values,
+      glyphMode: PRESETS[0].values.glyphMode || 'mixed',
+      customChars: PRESETS[0].values.customChars || '0123456789@#$%&*+',
+      charAnimate: PRESETS[0].values.charAnimate !== false,
+      loopDuration: 8,
+    };
     this.activePresetId = PRESETS[0].id;
+    this.renderer.setGlyphCharset(this._activeCharset());
 
     this.framing = {
       fitMode: 'auto',
@@ -65,7 +73,10 @@ class StudioApp {
       quality: 'high',
     };
 
+    this.sourceType = 'video';
     this.currentImage = null;
+    this.currentVideo = null;
+    this.videoObjectUrl = null;
     this.imageVersion = 0;
     this.playing = true;
     this.isExporting = false;
@@ -77,6 +88,8 @@ class StudioApp {
     this.fpsAccum = 0;
     this.fpsFrames = 0;
     this.seedTime = 0;
+    this.prevVideoTime = 0;
+    this.videoIntroRevealed = false;
     this.rebuildTimer = null;
     this.toastTimer = null;
     this.scrubbing = false;
@@ -86,7 +99,7 @@ class StudioApp {
     this._syncUI();
     this._resizePreview();
     this._checkExportCapability();
-    this._loadImageUrl(SAMPLE_IMAGE_URL, true);
+    this._loadVideoUrl(SAMPLE_VIDEO_URL, true);
     this._loop(performance.now());
   }
 
@@ -176,11 +189,62 @@ class StudioApp {
     });
     dropZone.addEventListener('drop', (e) => {
       const file = e.dataTransfer?.files?.[0];
-      if (file && file.type.startsWith('image/')) {
+      if (file && (file.type.startsWith('image/') || file.type.startsWith('video/'))) {
         this._handleFile(file);
       } else {
-        this.showToast('Please drop an image file (JPG, PNG, WebP).');
+        this.showToast('Please drop an image or video file (MP4, WebM, JPG, PNG).');
       }
+    });
+
+    // Topbar Edit Options button: opens/toggles the editing rail & character editor
+    $('editToggleBtn').addEventListener('click', () => {
+      const ws = document.querySelector('.workspace');
+      const collapsed = ws.classList.toggle('rail-collapsed');
+      $('editToggleBtn').classList.toggle('active', !collapsed);
+      this._resizePreview();
+    });
+
+    // Floating Edit Options button during initial video-only playback
+    $('floatingEditBtn').addEventListener('click', () => {
+      this._revealEditingUI();
+    });
+
+    // Character / Glyph Mode segmented group (0-9, 01, @#*, Mix, Dots)
+    this._bindSegGroup('glyphModeGroup', (val) => {
+      this.settings.glyphMode = val;
+      if (val !== 'dots') {
+        const presetChars = GLYPH_CHARSETS[val];
+        if (presetChars) {
+          this.settings.customChars = presetChars;
+          $('customCharsInput').value = presetChars;
+        }
+        this.renderer.setGlyphCharset(this._activeCharset());
+      }
+      this._syncSelectionStates();
+    });
+
+    // Edit Characters button toggles the custom character & animation editor
+    $('editCharsBtn').addEventListener('click', () => {
+      const box = $('customCharsBox');
+      const open = box.hidden;
+      box.hidden = !open;
+      $('editCharsBtn').classList.toggle('active', open);
+      if (open) {
+        $('customCharsInput').focus();
+      }
+    });
+
+    $('customCharsInput').addEventListener('input', (e) => {
+      this.settings.customChars = e.target.value;
+      if (this.settings.glyphMode === 'dots') {
+        this.settings.glyphMode = 'mixed';
+        this._syncSelectionStates();
+      }
+      this.renderer.setGlyphCharset(this._activeCharset());
+    });
+
+    $('charAnimate').addEventListener('change', (e) => {
+      this.settings.charAnimate = e.target.checked;
     });
 
     // Pattern segmented group
@@ -260,10 +324,13 @@ class StudioApp {
       this._scheduleRebuild(25);
     });
     $('resetFrameBtn').addEventListener('click', () => {
-      this.framing = { fitMode: 'auto', zoom: 1.0, panX: 0, panY: 0, flipX: false };
+      this.framing = { fitMode: 'cover', zoom: 1.0, panX: 0, panY: 0, flipX: false };
       this._syncUI();
       this._scheduleRebuild(10);
       this.showToast('Framing reset');
+    });
+    $('loadSampleVideoBtn').addEventListener('click', () => {
+      this._loadVideoUrl(SAMPLE_VIDEO_URL, false, 'Ivid.mp4');
     });
     $('loadSampleBtn').addEventListener('click', () => {
       this._loadImageUrl(SAMPLE_IMAGE_URL, false);
@@ -316,6 +383,10 @@ class StudioApp {
     $('restartBtn').addEventListener('click', () => {
       this.phase = 0;
       this.playing = true;
+      if (this.sourceType === 'video' && this.currentVideo) {
+        this.currentVideo.currentTime = 0;
+        this.currentVideo.play().catch(() => {});
+      }
       this._updatePlayIcon();
     });
     const scrubber = $('timelineScrubber');
@@ -404,11 +475,27 @@ class StudioApp {
     });
   }
 
+  _activeCharset() {
+    if (this.settings.customChars && this.settings.customChars.trim().length > 0) {
+      return this.settings.customChars;
+    }
+    return GLYPH_CHARSETS[this.settings.glyphMode] || '0123456789@#$%&*+';
+  }
+
   applyPreset(id) {
     const preset = PRESETS.find((p) => p.id === id);
     if (!preset) return;
     const keepDuration = this.settings.loopDuration;
-    this.settings = { ...preset.values, loopDuration: keepDuration };
+    const keepGlyphMode = this.settings.glyphMode;
+    const keepCustomChars = this.settings.customChars;
+    const keepCharAnimate = this.settings.charAnimate;
+    this.settings = {
+      ...preset.values,
+      loopDuration: keepDuration,
+      glyphMode: keepGlyphMode,
+      customChars: keepCustomChars,
+      charAnimate: keepCharAnimate,
+    };
     this.activePresetId = id;
     this._syncUI();
     this._rebuildCloud();
@@ -434,6 +521,8 @@ class StudioApp {
     $('revealMode').value = this.settings.revealMode || 'eyes-out';
     $('scanEnabled').checked = !!this.settings.scanEnabled;
     $('flipX').checked = !!this.framing.flipX;
+    $('customCharsInput').value = this.settings.customChars || '0123456789@#$%&*+';
+    $('charAnimate').checked = this.settings.charAnimate !== false;
     $('bgColorInput').value = this.settings.bgColor || '#000000';
     $('customBgRow').hidden = this.settings.bgStyle !== 'custom';
 
@@ -451,6 +540,9 @@ class StudioApp {
     document.querySelectorAll('.bg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.bg === this.settings.bgStyle);
     });
+    $('glyphModeGroup').querySelectorAll('.seg').forEach((b) => {
+      b.classList.toggle('active', b.dataset.value === (this.settings.glyphMode || 'mixed'));
+    });
     $('patternGroup').querySelectorAll('.seg').forEach((b) => {
       b.classList.toggle('active', b.dataset.value === this.settings.pattern);
     });
@@ -467,6 +559,10 @@ class StudioApp {
 
   _togglePlay() {
     this.playing = !this.playing;
+    if (this.sourceType === 'video' && this.currentVideo) {
+      if (this.playing) this.currentVideo.play().catch(() => {});
+      else this.currentVideo.pause();
+    }
     this._updatePlayIcon();
   }
 
@@ -497,6 +593,13 @@ class StudioApp {
   }
 
   _handleFile(file) {
+    if (file.type.startsWith('video/')) {
+      if (this.videoObjectUrl) URL.revokeObjectURL(this.videoObjectUrl);
+      const url = URL.createObjectURL(file);
+      this.videoObjectUrl = url;
+      this._loadVideoUrl(url, false, file.name);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       this._loadImageUrl(reader.result, false, file.name);
@@ -504,15 +607,65 @@ class StudioApp {
     reader.readAsDataURL(file);
   }
 
+  _loadVideoUrl(url, isInitial = false, label = '') {
+    if (this.currentVideo) {
+      this.currentVideo.pause();
+    }
+    const vid = this.currentVideo || document.createElement('video');
+    vid.crossOrigin = 'anonymous';
+    vid.muted = true;
+    vid.loop = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+
+    vid.onloadeddata = () => {
+      this.currentVideo = vid;
+      this.sourceType = 'video';
+      this.renderer.setSourceMode('video');
+
+      // Update compare popup to show original video
+      $('compareImg').hidden = true;
+      const cv = $('compareVid');
+      cv.src = url;
+      cv.hidden = false;
+      cv.play().catch(() => {});
+
+      this.framing = { fitMode: 'cover', zoom: 1.0, panX: 0, panY: 0, flipX: false };
+      this._syncUI();
+      this._rebuildCloud();
+      this.renderer.updateVideoTexture(vid);
+      if (this.playing) vid.play().catch(() => {});
+      this.phase = isInitial ? 0.06 : 0.0;
+      if (!isInitial) {
+        this.showToast(label ? `Loaded video "${label}"` : 'Video transformed!');
+      }
+    };
+    vid.onerror = () => {
+      this.showToast('Could not load video. Try an MP4 or WebM.');
+    };
+    vid.src = url;
+    vid.load();
+  }
+
   _loadImageUrl(url, isInitial = false, label = '') {
+    if (this.currentVideo) {
+      this.currentVideo.pause();
+    }
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       this.currentImage = img;
+      this.sourceType = 'image';
+      this.renderer.setSourceMode('image');
       this.imageVersion++;
+
+      $('compareVid').pause();
+      $('compareVid').hidden = true;
+      $('compareImg').hidden = false;
       $('compareImg').src = url;
+
       // Reset framing neatly for each new uploaded photo
-      this.framing = { fitMode: 'auto', zoom: 1.0, panX: 0, panY: 0, flipX: false };
+      this.framing = { fitMode: 'cover', zoom: 1.0, panX: 0, panY: 0, flipX: false };
       this._syncUI();
       this._rebuildCloud();
       this.phase = isInitial ? 0.06 : 0.0;
@@ -532,6 +685,11 @@ class StudioApp {
   }
 
   _rebuildCloud() {
+    if (this.sourceType === 'video') {
+      const count = this.renderer.buildVideoGrid(this.settings.density, this.settings.pattern);
+      $('dotCountChip').textContent = `${count.toLocaleString()} dots`;
+      return;
+    }
     if (!this.currentImage) return;
     const cloud = this.processor.buildPointCloud(
       this.currentImage,
@@ -541,6 +699,13 @@ class StudioApp {
     );
     this.renderer.uploadPointCloud(cloud);
     $('dotCountChip').textContent = `${cloud.count.toLocaleString()} dots`;
+  }
+
+  _revealEditingUI() {
+    if (this.videoIntroRevealed) return;
+    this.videoIntroRevealed = true;
+    document.body.classList.remove('video-only');
+    requestAnimationFrame(() => this._resizePreview());
   }
 
   _loop(now) {
@@ -567,8 +732,22 @@ class StudioApp {
       this.seedTime += dt;
     }
 
+    if (this.sourceType === 'video' && this.currentVideo) {
+      this.currentVideo.playbackRate = Math.max(0.25, Math.min(3.0, this.settings.speed ?? 1.0));
+      this.renderer.updateVideoTexture(this.currentVideo);
+
+      if (!this.videoIntroRevealed) {
+        const curT = this.currentVideo.currentTime || 0;
+        const durT = this.currentVideo.duration || 4.53;
+        if (curT + 0.35 < this.prevVideoTime || this.seedTime >= durT) {
+          this._revealEditingUI();
+        }
+        this.prevVideoTime = curT;
+      }
+    }
+
     this._updateTimeReadout();
-    this.renderer.render(this.phase, this.settings, this.seedTime);
+    this.renderer.render(this.phase, this.settings, this.seedTime, this.framing);
   }
 
   async _checkExportCapability() {
@@ -616,7 +795,8 @@ class StudioApp {
   }
 
   async _runExport() {
-    if (!this.currentImage || this.isExporting) return;
+    const hasMedia = this.sourceType === 'video' ? !!this.currentVideo : !!this.currentImage;
+    if (!hasMedia || this.isExporting) return;
 
     this.isExporting = true;
     this.exportAbort = new AbortController();
@@ -629,6 +809,8 @@ class StudioApp {
       const result = await exportVideo({
         renderer: this.renderer,
         settings: { ...this.settings },
+        framing: { ...this.framing },
+        video: this.sourceType === 'video' ? this.currentVideo : null,
         fps: this.exportOpts.fps,
         durationSec: this.exportOpts.durationSec,
         quality: this.exportOpts.quality,

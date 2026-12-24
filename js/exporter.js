@@ -65,6 +65,28 @@ function sleepFrame() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function seekVideo(video, targetTimeSec) {
+  return new Promise((resolve) => {
+    const dur = video.duration || 1;
+    const clamped = Math.max(0, Math.min(dur - 0.001, ((targetTimeSec % dur) + dur) % dur));
+    if (Math.abs(video.currentTime - clamped) < 0.004 && video.readyState >= 2) {
+      resolve();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      video.removeEventListener('seeked', finish);
+      resolve();
+    };
+    video.addEventListener('seeked', finish, { once: true });
+    video.currentTime = clamped;
+    // Safety timeout in case a browser skips firing seeked for tiny deltas
+    setTimeout(finish, 180);
+  });
+}
+
 /**
  * Exports the animated dot-matrix portrait deterministically.
  * @param {object} opts
@@ -80,6 +102,8 @@ function sleepFrame() {
 export async function exportVideo({
   renderer,
   settings,
+  framing = null,
+  video = null,
   fps = 30,
   durationSec = 8,
   quality = 'high',
@@ -133,6 +157,9 @@ export async function exportVideo({
       const frameDurationUs = Math.round(1_000_000 / fps);
       const keyframeEvery = fps; // 1 keyframe per second for silky Instagram/TikTok seeking
 
+      const wasVideoPlaying = video ? !video.paused : false;
+      if (video) video.pause();
+
       for (let i = 0; i < totalFrames; i++) {
         if (signal?.aborted) {
           try { encoder.close(); } catch { /* noop */ }
@@ -143,7 +170,12 @@ export async function exportVideo({
         // Exact seamless loop phase: [0, 1)
         const phase = i / totalFrames;
         const seedTime = i / fps;
-        renderer.render(phase, settings, seedTime);
+        if (video && renderer.sourceMode === 'video') {
+          const vidDur = video.duration || durationSec;
+          await seekVideo(video, (i / fps) % vidDur);
+          renderer.updateVideoTexture(video);
+        }
+        renderer.render(phase, settings, seedTime, framing);
         gl.finish();
 
         const timestampUs = Math.round((i * 1_000_000) / fps);
@@ -185,6 +217,7 @@ export async function exportVideo({
       await encoder.flush();
       encoder.close();
       if (encoderError) throw encoderError;
+      if (video && wasVideoPlaying) video.play().catch(() => {});
 
       const blob = muxer.finalize();
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -240,7 +273,11 @@ export async function exportVideo({
         }
         const elapsed = performance.now() - startMs;
         const p = Math.min(1, elapsed / totalMs);
-        renderer.render(p % 1, settings, elapsed / 1000);
+        if (video && renderer.sourceMode === 'video') {
+          if (video.paused) video.play().catch(() => {});
+          renderer.updateVideoTexture(video);
+        }
+        renderer.render(p % 1, settings, elapsed / 1000, framing);
         const frameEst = Math.min(totalFrames, Math.round(p * totalFrames));
         onProgress?.({
           progress: p,

@@ -7,6 +7,9 @@ export const PRESETS = [
     tagline: 'Signature warm-white glow',
     values: {
       pattern: 'hex',
+      glyphMode: 'mixed',
+      customChars: '0123456789@#$%&*+',
+      charAnimate: true,
       tone: 'warm-white',
       bgStyle: 'pure-black',
       bgColor: '#000000',
@@ -206,6 +209,14 @@ export const PRESETS = [
     },
   },
 ];
+
+export const GLYPH_CHARSETS = {
+  dots: '',
+  numbers: '0123456789',
+  binary: '01',
+  special: '@#$%&*+=:;~^',
+  mixed: '0123456789@#$%&*+',
+};
 
 export const TONE_PALETTES = {
   'warm-white': {
