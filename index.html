@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DOTMATRIX — Viral 3D Dot-Matrix Reel Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span>
+          <span></span><span class="hot"></span><span></span>
+          <span></span><span></span><span></span>
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">DOTMATRIX</div>
+          <div class="brand-sub">9:16 Reel &amp; Shorts Studio</div>
+        </div>
+      </div>
+
+      <div class="topbar-telemetry">
+        <span class="chip" id="dotCountChip">0 dots</span>
+        <span class="chip chip-muted" id="fpsChip">60 fps</span>
+        <span class="chip chip-muted">1080 × 1920</span>
+      </div>
+
+      <div class="topbar-actions">
+        <input type="file" id="fileInput" accept="image/*" hidden />
+        <button class="btn btn-secondary" id="uploadBtn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Upload Photo
+        </button>
+        <button class="btn btn-primary" id="openExportBtn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export MP4
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Live 9:16 Preview Stage -->
+      <section class="stage-column">
+        <div class="stage-wrapper" id="dropZone">
+          <div class="phone-frame" id="phoneFrame">
+            <canvas id="glCanvas" width="540" height="960"></canvas>
+
+            <!-- Reels / TikTok Safe Zone Guide (hidden by default, never exported) -->
+            <div class="safe-zone-overlay" id="safeZoneOverlay" aria-hidden="true">
+              <div class="safe-top"><span>Reels / Shorts Header</span></div>
+              <div class="safe-right">
+                <div class="sz-icon"></div>
+                <div class="sz-icon"></div>
+                <div class="sz-icon"></div>
+                <div class="sz-icon"></div>
+              </div>
+              <div class="safe-bottom"><span>Caption &amp; Audio Safe Margin</span></div>
+            </div>
+
+            <!-- Drag & Drop Overlay -->
+            <div class="drop-overlay" id="dropOverlay">
+              <div class="drop-box">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Drop Portrait Photo</span>
+              </div>
+            </div>
+
+            <!-- Minimal corner hint (only UI overlay, never exported) -->
+            <div class="stage-hint" id="stageHint">Drag to pan · Scroll to zoom</div>
+          </div>
+        </div>
+
+        <!-- Playback & Loop Timeline Bar -->
+        <div class="transport-bar">
+          <button class="icon-btn" id="playPauseBtn" type="button" title="Play / Pause (Space)" aria-label="Play or Pause">
+            <svg id="pauseIcon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            <svg id="playIcon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" hidden><polygon points="6,4 20,12 6,20"/></svg>
+          </button>
+          <button class="icon-btn" id="restartBtn" type="button" title="Restart Loop (R)" aria-label="Restart loop">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          </button>
+
+          <div class="scrubber-wrap">
+            <input type="range" id="timelineScrubber" min="0" max="1000" value="0" step="1" aria-label="Animation timeline" />
+            <div class="time-readout" id="timeReadout">0.0s / 8.0s</div>
+          </div>
+
+          <button class="icon-btn toggle-chip" id="safeZoneBtn" type="button" title="Toggle Reels/TikTok Safe Zone Guide">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="5" y1="6" x2="19" y2="6" stroke-dasharray="2 2"/><line x1="5" y1="18" x2="19" y2="18" stroke-dasharray="2 2"/></svg>
+          </button>
+          <button class="icon-btn toggle-chip" id="compareBtn" type="button" title="Hold to compare original photo">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- Right Futuristic Control Rail -->
+      <aside class="control-rail">
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="look" type="button" role="tab">Look</button>
+          <button class="tab" data-tab="dots" type="button" role="tab">Dots</button>
+          <button class="tab" data-tab="motion" type="button" role="tab">Motion</button>
+          <button class="tab" data-tab="frame" type="button" role="tab">Frame</button>
+        </nav>
+
+        <div class="tab-panels">
+          <!-- TAB 1: LOOK -->
+          <div class="tab-panel active" data-panel="look">
+            <div class="panel-group">
+              <div class="group-title">Viral Presets</div>
+              <div class="preset-grid" id="presetGrid"></div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Dot Pattern</div>
+              <div class="seg-group" id="patternGroup">
+                <button type="button" class="seg active" data-value="hex">Hex</button>
+                <button type="button" class="seg" data-value="grid">Grid</button>
+                <button type="button" class="seg" data-value="scanline">Scan</button>
+                <button type="button" class="seg" data-value="organic">Organic</button>
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Glow Tone</div>
+              <div class="swatch-grid" id="toneGrid"></div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Background</div>
+              <div class="bg-grid" id="bgGrid"></div>
+              <div class="custom-bg-row" id="customBgRow" hidden>
+                <label for="bgColorInput">Custom Backdrop</label>
+                <input type="color" id="bgColorInput" value="#050508" />
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: DOTS -->
+          <div class="tab-panel" data-panel="dots">
+            <div class="panel-group">
+              <div class="group-title">Matrix Resolution</div>
+              <div class="control-row">
+                <label for="density">Dot Density <span class="val" id="densityVal">185</span></label>
+                <input type="range" id="density" min="80" max="260" step="5" value="185" />
+              </div>
+              <div class="control-row">
+                <label for="dotSize">Dot Size <span class="val" id="dotSizeVal">1.08</span></label>
+                <input type="range" id="dotSize" min="0.45" max="2.1" step="0.02" value="1.08" />
+              </div>
+              <div class="control-row">
+                <label for="threshold">Shadow Cutoff <span class="val" id="thresholdVal">0.05</span></label>
+                <input type="range" id="threshold" min="0" max="0.22" step="0.005" value="0.045" />
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Luminance &amp; Detail</div>
+              <div class="control-row">
+                <label for="brightness">Brightness <span class="val" id="brightnessVal">1.18</span></label>
+                <input type="range" id="brightness" min="0.55" max="2.2" step="0.02" value="1.18" />
+              </div>
+              <div class="control-row">
+                <label for="contrast">Contrast <span class="val" id="contrastVal">1.32</span></label>
+                <input type="range" id="contrast" min="0.7" max="2.2" step="0.02" value="1.32" />
+              </div>
+              <div class="control-row">
+                <label for="gamma">Midtone Lift <span class="val" id="gammaVal">0.92</span></label>
+                <input type="range" id="gamma" min="0.5" max="1.6" step="0.02" value="0.92" />
+              </div>
+              <div class="control-row">
+                <label for="featureSharpness">Feature Sharpness <span class="val" id="featureSharpnessVal">0.65</span></label>
+                <input type="range" id="featureSharpness" min="0" max="1.4" step="0.02" value="0.65" />
+              </div>
+              <div class="control-row">
+                <label for="eyeBoost">Eye &amp; Catchlight Boost <span class="val" id="eyeBoostVal">0.72</span></label>
+                <input type="range" id="eyeBoost" min="0" max="1.4" step="0.02" value="0.72" />
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Glow &amp; Falloff</div>
+              <div class="control-row">
+                <label for="glow">Glow Bloom <span class="val" id="glowVal">0.88</span></label>
+                <input type="range" id="glow" min="0" max="1.8" step="0.02" value="0.88" />
+              </div>
+              <div class="control-row">
+                <label for="edgeFade">Soft Edge Fade <span class="val" id="edgeFadeVal">0.42</span></label>
+                <input type="range" id="edgeFade" min="0" max="1" step="0.02" value="0.42" />
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: MOTION -->
+          <div class="tab-panel" data-panel="motion">
+            <div class="panel-group">
+              <div class="group-title">Playback &amp; Reveal</div>
+              <div class="control-row">
+                <label for="speed">Animation Speed <span class="val" id="speedVal">1.00×</span></label>
+                <input type="range" id="speed" min="0.2" max="2.5" step="0.05" value="1.0" />
+              </div>
+              <div class="control-row">
+                <label for="loopDuration">Loop Duration <span class="val" id="loopDurationVal">8s</span></label>
+                <input type="range" id="loopDuration" min="5" max="15" step="1" value="8" />
+              </div>
+              <div class="control-row">
+                <label for="revealMode">Reveal Animation</label>
+                <select id="revealMode" class="select-input">
+                  <option value="eyes-out">Eyes Out from Darkness</option>
+                  <option value="scan-down">Biometric Scan Reveal</option>
+                  <option value="center-pulse">Radial Pulse Bloom</option>
+                  <option value="fade-in">Slow Darkness Fade</option>
+                  <option value="loop-pure">Pure Continuous Loop</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">3D Wave &amp; Camera</div>
+              <div class="control-row">
+                <label for="waveIntensity">Wave Intensity <span class="val" id="waveIntensityVal">0.46</span></label>
+                <input type="range" id="waveIntensity" min="0" max="1.6" step="0.02" value="0.46" />
+              </div>
+              <div class="control-row">
+                <label for="waveScale">Wave Frequency <span class="val" id="waveScaleVal">1.15</span></label>
+                <input type="range" id="waveScale" min="0.4" max="2.5" step="0.05" value="1.15" />
+              </div>
+              <div class="control-row">
+                <label for="depth">3D Depth Relief <span class="val" id="depthVal">0.58</span></label>
+                <input type="range" id="depth" min="0" max="1.4" step="0.02" value="0.58" />
+              </div>
+              <div class="control-row">
+                <label for="rotationAmount">3D Rotation <span class="val" id="rotationAmountVal">0.42</span></label>
+                <input type="range" id="rotationAmount" min="0" max="1.2" step="0.02" value="0.42" />
+              </div>
+              <div class="control-row">
+                <label for="zoomAmount">Cinematic Zoom-In <span class="val" id="zoomAmountVal">0.48</span></label>
+                <input type="range" id="zoomAmount" min="0" max="1.2" step="0.02" value="0.48" />
+              </div>
+              <div class="control-row">
+                <label for="particleDrift">Particle Movement <span class="val" id="particleDriftVal">0.45</span></label>
+                <input type="range" id="particleDrift" min="0" max="1.4" step="0.02" value="0.45" />
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Digital Scanner</div>
+              <div class="switch-row">
+                <span>Enable Laser Scanline</span>
+                <label class="switch">
+                  <input type="checkbox" id="scanEnabled" />
+                  <span class="slider-toggle"></span>
+                </label>
+              </div>
+              <div class="control-row">
+                <label for="scanIntensity">Scan Intensity <span class="val" id="scanIntensityVal">0.65</span></label>
+                <input type="range" id="scanIntensity" min="0.1" max="1.5" step="0.02" value="0.65" />
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: FRAME & CINEMA -->
+          <div class="tab-panel" data-panel="frame">
+            <div class="panel-group">
+              <div class="group-title">Portrait Framing</div>
+              <div class="seg-group" id="fitModeGroup">
+                <button type="button" class="seg active" data-value="auto">Auto</button>
+                <button type="button" class="seg" data-value="contain">Fit</button>
+                <button type="button" class="seg" data-value="cover">Fill</button>
+              </div>
+              <div class="control-row">
+                <label for="frameZoom">Crop Zoom <span class="val" id="frameZoomVal">1.00×</span></label>
+                <input type="range" id="frameZoom" min="0.55" max="2.6" step="0.02" value="1.0" />
+              </div>
+              <div class="control-row">
+                <label for="panX">Offset X <span class="val" id="panXVal">0.00</span></label>
+                <input type="range" id="panX" min="-0.8" max="0.8" step="0.01" value="0" />
+              </div>
+              <div class="control-row">
+                <label for="panY">Offset Y <span class="val" id="panYVal">0.00</span></label>
+                <input type="range" id="panY" min="-0.8" max="0.8" step="0.01" value="0" />
+              </div>
+              <div class="switch-row">
+                <span>Mirror Flip Horizontal</span>
+                <label class="switch">
+                  <input type="checkbox" id="flipX" />
+                  <span class="slider-toggle"></span>
+                </label>
+              </div>
+              <button class="btn btn-ghost full-w" id="resetFrameBtn" type="button">Reset Framing</button>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-title">Cinema Optics</div>
+              <div class="control-row">
+                <label for="vignette">Vignette <span class="val" id="vignetteVal">0.45</span></label>
+                <input type="range" id="vignette" min="0" max="1" step="0.02" value="0.45" />
+              </div>
+              <div class="control-row">
+                <label for="filmGrain">Film Grain <span class="val" id="filmGrainVal">0.18</span></label>
+                <input type="range" id="filmGrain" min="0" max="0.8" step="0.02" value="0.18" />
+              </div>
+              <div class="control-row">
+                <label for="chromatic">Chromatic Lens Fringe <span class="val" id="chromaticVal">0.15</span></label>
+                <input type="range" id="chromatic" min="0" max="0.9" step="0.02" value="0.15" />
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <button class="btn btn-ghost full-w" id="loadSampleBtn" type="button">Restore Sample Photo</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Hidden Source Preview Image for Hold-to-Compare -->
+  <div class="compare-popup" id="comparePopup" hidden>
+    <img id="compareImg" alt="Original uploaded portrait" />
+    <span>Original</span>
+  </div>
+
+  <!-- Export Video Modal -->
+  <div class="modal-backdrop" id="exportModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="exportTitle">Export Reel Video</h2>
+          <p class="modal-sub">1080 × 1920 (9:16 Vertical) · Zero Watermark</p>
+        </div>
+        <button class="icon-btn" id="closeExportBtn" type="button" aria-label="Close export dialog">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body" id="exportSetupView">
+        <div class="export-specs">
+          <div class="spec-pill">
+            <span class="spec-k">Resolution</span>
+            <span class="spec-v">1080 × 1920</span>
+          </div>
+          <div class="spec-pill">
+            <span class="spec-k">Aspect</span>
+            <span class="spec-v">9:16 Vertical</span>
+          </div>
+          <div class="spec-pill">
+            <span class="spec-k">Format</span>
+            <span class="spec-v" id="codecBadge">Checking…</span>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <label>Frame Rate</label>
+          <div class="seg-group" id="exportFpsGroup">
+            <button type="button" class="seg active" data-value="30">30 FPS</button>
+            <button type="button" class="seg" data-value="60">60 FPS</button>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <label for="exportDuration">Duration <span class="val" id="exportDurationVal">8s</span></label>
+          <input type="range" id="exportDuration" min="5" max="15" step="1" value="8" />
+        </div>
+
+        <div class="control-row">
+          <label>Render Quality</label>
+          <div class="seg-group" id="exportQualityGroup">
+            <button type="button" class="seg" data-value="standard">Standard</button>
+            <button type="button" class="seg active" data-value="high">High</button>
+            <button type="button" class="seg" data-value="ultra">Ultra</button>
+          </div>
+        </div>
+
+        <div class="export-note" id="exportEstimate">240 frames · Seamless loop ready for Reels, TikTok &amp; Shorts</div>
+
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="cancelSetupBtn" type="button">Cancel</button>
+          <button class="btn btn-primary" id="startExportBtn" type="button">Render &amp; Download MP4</button>
+        </div>
+      </div>
+
+      <div class="modal-body" id="exportProgressView" hidden>
+        <div class="progress-ring-wrap">
+          <div class="progress-pct" id="progressPct">0%</div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="progress-status" id="progressStatus">Preparing 1080 × 1920 WebGL renderer…</div>
+        </div>
+        <div class="modal-footer center">
+          <button class="btn btn-secondary" id="abortExportBtn" type="button">Cancel Render</button>
+        </div>
+      </div>
+
+      <div class="modal-body" id="exportDoneView" hidden>
+        <div class="done-wrap">
+          <video id="exportPreviewVideo" controls loop playsinline muted></video>
+          <div class="done-meta" id="doneMeta">Ready · 1080×1920 MP4</div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="exportAgainBtn" type="button">Adjust Settings</button>
+          <a class="btn btn-primary" id="downloadLink" download="dot-matrix-reel.mp4">Download MP4</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
